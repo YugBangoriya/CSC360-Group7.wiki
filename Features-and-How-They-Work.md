@@ -6,127 +6,118 @@
 
 ## Tree Explorer
 
-`ExplorerPanel` hosts a `TreeView<TreeNode>`. The mapping from the data model (`List<TreeNode>` children) to the JavaFX `TreeItem<TreeNode>` hierarchy is rebuilt whenever the data or the search query changes via `buildTreeItem()` and `buildFilteredTreeItem()`.
+**What it does for you**
+The Explorer is the left panel. It shows your entire tree — every folder and item you have created, nested the way you organised them. You can search it, expand and collapse folders, right-click to get options, and drag nodes to reorganise them. It is the main navigation control for the whole app.
 
-### Search / Filter
+**How it works technically**
+The Explorer is built on JavaFX's `TreeView` control. Each visual row corresponds to a `TreeItem<TreeNode>` object. The data underneath (the actual `TreeNode` objects with their names, properties, and children) and the visual tree items are kept separate — the `TreeItem` hierarchy is rebuilt from the data model whenever the data changes or a search is active.
 
-When the user types in the search bar, `buildFilteredTreeItem()` walks the data tree recursively. A node is included in the filtered result if:
-- its name contains the query (case-insensitive), **or**
-- any of its property keys or values contains the query, **or**
-- at least one of its children would be included (so the path to a match is always visible).
+Custom `TreeCell`s render each row: they show an SVG icon (folder open, folder closed, or file — drawn as vector paths, not image files) alongside the node's name. Each cell also manages expand/collapse listeners so the folder icon switches between open and closed as the user clicks the disclosure arrow.
 
-Matched nodes and all their ancestors are auto-expanded. The raw data tree is never modified — filtering only changes which `TreeItem`s are attached to the `TreeView`.
+---
 
-### Right-click Context Menu
+## Search and Filter
 
-The context menu is wired at construction time and refreshed in `setOnShowing` so that disabled states (Delete is disabled for the root) are recalculated for the node currently under the cursor. A secondary-button `mousePressed` handler ensures right-click selects the row before the menu appears — without this, the menu would act on the previously selected node.
+**What it does for you**
+Type anything into the search bar and the tree narrows down instantly. Only nodes whose name or properties match your query stay visible — and their parent folders stay visible too, so you can always see where a match lives in the hierarchy. Click the ✕ button to clear the search and see everything again.
+
+**How it works technically**
+Search runs a recursive walk through the data tree using `buildFilteredTreeItem()`. A node is included in the result if its name contains the query, any of its property keys or values contain the query, or at least one of its children would be included (so the path to a match is always shown). The raw data tree is never touched — only the `TreeItem` hierarchy attached to the `TreeView` changes. All matched nodes auto-expand so nothing is hidden behind a collapsed folder.
 
 ---
 
 ## Property Editor
 
-`PropertyEditorPanel` wraps a `TableView<PropertyEntry>` with two editable `TextFieldTableCell` columns. `PropertyEntry` uses JavaFX `StringProperty` fields so the table can bind directly to them and receive edit-commit events without an extra listener.
+**What it does for you**
+Click any node in the Explorer and the centre panel fills with that node's details: its name at the top and a table of key-value properties below. You can rename the node, add new properties, edit existing ones by double-clicking, and delete properties you no longer need. Every change applies as you type — you never lose work by clicking somewhere else.
 
-### Live Editing Without Data Loss
+**How it works technically**
+The Property Editor is a `VBox` containing a name `TextField` and a `TableView<PropertyEntry>`. Each row in the table is a `PropertyEntry` — a small object that wraps a key and value as JavaFX `StringProperty` fields so the table can bind to them directly.
 
-A `loading` boolean guards the name field's text listener. When the controller calls `show()` to populate the panel, `loading = true` so programmatic field writes don't trigger `fireEdited()`. The moment the user types, `loading` is `false` and every keystroke calls `applyEditsToNode()` in the controller, pushing the change into the `TreeNode` immediately. Switching to another node never loses unsaved work.
-
-### Duplicate-Key Prevention
-
-`keyExists()` scans the `ObservableList<PropertyEntry>` before accepting a new key or a key rename. The row being edited is excluded from the scan so a no-op rename is allowed.
-
-### Status Label Animation
-
-`setStatus()` creates a `FadeTransition` on the label each time it is called — jumps to full opacity, waits 0.6 s, fades out over 2.5 s. This gives the user clear confirmation without a persistent message cluttering the panel. See [Concepts from Class → Animation](Concepts-from-Class#animation-and-interpolation--session-2) for the course connection.
+A `loading` boolean guards the name field's text listener. When the controller populates the panel (for example, after clicking a different node), `loading = true` so the programmatic field updates do not trigger a save. The moment the user types, `loading = false` and every keystroke calls `applyEditsToNode()` in the controller, pushing the change to the data immediately.
 
 ---
 
 ## JSON Preview
 
-`JsonPreviewPanel` is a read-only `TextArea` with three action buttons in its header. `setJson()` replaces the text area content; the controller calls it every time a different node is selected or any edit is applied.
+**What it does for you**
+The right panel always shows the selected node — and everything nested inside it — as formatted JSON. This updates live as you edit. Three buttons sit above it: **Copy** puts the JSON on your clipboard with a brief "Copied! ✓" confirmation, **Export** saves it to a `.json` file you choose, and **Import** loads a `.json` file into the tree.
 
-### Copy with Animated Confirmation
+**How it works technically**
+`JsonPreviewPanel` holds a read-only `TextArea` set to monospace green text (in dark mode). The controller calls `setJson()` whenever the selection or any edit changes, replacing the text area content with the output of `JsonFormatter.format(currentNode)`.
 
-The Copy button replaces its own label with `"Copied! ✓"` and adds the `button-green` CSS class, then uses a `PauseTransition` to restore both after two seconds. No `Thread.sleep`, no background thread — pure JavaFX animation timer.
+The Copy button uses a `PauseTransition` (not a background thread) to restore its label after two seconds — so the UI never blocks during the feedback animation. The Export and Import actions use JavaFX `FileChooser` dialogs.
 
-### Export
+---
 
-A `FileChooser` dialog lets the user pick a save location. The initial filename is the node's name with illegal filesystem characters replaced by `_`. Content is produced by `JsonFormatter.format(node)` and written with a `FileWriter` in UTF-8.
+## JSON Formatter and Parser (Hand-written, No Libraries)
 
-### Import
+**What it does for you**
+Grove can save any part of your tree as a `.json` file and load it back perfectly. It also handles importing generic JSON files — even ones not created by Grove — and maps them intelligently into the tree structure.
 
-A `FileChooser` picks a `.json` file. The content is read with `Files.readString()`, passed to `JsonParser.parse()`, and then a three-button `Alert` asks whether to replace the entire tree or insert the imported node as a child of the currently selected folder.
+**Why no library was used**
+Using an external library like Gson or Jackson would have been one line of code. Writing the formatter and parser from scratch was a deliberate choice: the course had just covered recursive algorithms and the thinking behind them, and implementing a recursive descent parser is a direct application of that. The parser handles objects, arrays, strings (with all escape sequences), booleans, null, integers, and floats.
+
+**How the formatter works technically**
+`JsonFormatter.format(TreeNode)` walks the tree recursively and builds indented JSON line by line using a `StringBuilder`. Indentation is two spaces per level. A helper `escape()` method handles all six standard JSON escape sequences.
+
+**How the parser works technically**
+`JsonParser.parse(String)` is a recursive descent parser. It uses a single `int[] pos` cursor (a one-element array passed by reference) to track where it is in the input string. Every parse method — `parseObject`, `parseArray`, `parseString`, `parseNumber` — reads from `pos[0]` and advances it as it consumes characters. After parsing into a generic `Map<String,Object>`, `mapToTreeNode()` converts the result into a `TreeNode` tree. It recognises Grove's own export format and also handles arbitrary JSON gracefully.
 
 ---
 
 ## Drag and Drop
 
-Implemented via JavaFX's `Dragboard` API on each `TreeCell<TreeNode>`.
+**What it does for you**
+You can drag any node — folder or item — and drop it somewhere else in the tree. Drop it onto a folder to move inside, or onto the top or bottom edge of a row to place it just above or below. The app blocks drops that would break the tree: you cannot drop a folder into its own subtree (that would create a loop), drop onto itself, or drop into a non-folder.
 
-**Protocol:**
+**How it works technically**
+Drag-and-drop is implemented using JavaFX's `Dragboard` API on each `TreeCell<TreeNode>`.
 
-1. `onDragDetected` — the dragged cell puts the node's UUID into the `Dragboard` with a custom `DataFormat`. The `TreeItem` reference is also stored in `ExplorerPanel.draggedItem` because live object references can't travel through the `Dragboard`.
-2. `onDragOver` — computes `DropPosition` from cursor Y relative to cell height, validates with `isValidDrop()`, accepts `TransferMode.MOVE`, applies a CSS drop-indicator class.
-3. `onDragDropped` — calls the `onMove` callback with dragged node, target node, and position.
-4. `onDragDone` — clears `draggedItem` and removes drop-indicator CSS.
+1. When a drag starts (`onDragDetected`), the dragged node's UUID goes into the `Dragboard`. A reference to the dragged `TreeItem` is stored separately — live Java object references cannot travel through the `Dragboard`.
+2. As the user hovers (`onDragOver`), the cursor's Y position within the target cell determines the drop zone — top 25% is ABOVE, middle 50% is INTO (folders only), bottom 25% is BELOW. A CSS class is applied to show the visual drop indicator.
+3. On release (`onDragDropped`), the controller is called with the dragged node, target node, and position.
+4. After the drop (`onDragDone`), the indicator CSS is removed.
 
-**Drop zone calculation:**
-
-```
-Items  : top half  → ABOVE   |  bottom half → BELOW
-Folders: top 25%  → ABOVE   |  middle 50%  → INTO  |  bottom 25% → BELOW
-Root   : always INTO (nothing can go above or below the root)
-```
-
-**Cycle prevention:**
-
-```java
-static boolean isValidDrop(TreeItem<TreeNode> dragged,
-                            TreeItem<TreeNode> target,
-                            DropPosition pos) {
-    if (dragged.getParent() == null || dragged == target) return false;
-    if (pos == DropPosition.INTO && !target.getValue().isFolder()) return false;
-    if (dragged.getValue().containsInSubtree(target.getValue())) return false;
-    return true;
-}
-```
-
-`containsInSubtree()` is a recursive pre-order walk. If the dragged folder already contains the target, the drop would create a cycle and is rejected.
+Cycle prevention uses `containsInSubtree()` — a recursive walk that checks whether the dragged node already contains the target before allowing the drop.
 
 ---
 
-## Theme System
+## Light and Dark Theme
 
-`ThemeManager` stores the current `Theme` enum value (`DARK` or `LIGHT`) in `java.util.prefs.Preferences` — the platform's native preference store (Registry on Windows, `~/Library/Preferences` on macOS, `~/.java/.userPrefs` on Linux). On startup, the saved key is read back, defaulting to `DARK` if missing.
+**What it does for you**
+Toggle between light and dark with the button in the top-right corner or `Ctrl+T`. Grove remembers your choice and applies it next time you open the app — you never have to set it again.
 
-`toggle()` flips the enum, writes the new value to Preferences, and calls `apply()` — which clears the `Scene`'s stylesheet list and adds the new CSS URL. JavaFX applies the change on the next scene pulse. No restart, no flicker.
+**How it works technically**
+`ThemeManager` stores the current theme in `java.util.prefs.Preferences` — the platform's native preference store (Windows Registry, macOS `~/Library/Preferences`, Linux `~/.java/.userPrefs`). On startup, it reads back the saved value, defaulting to dark if nothing has been saved yet.
 
-Both CSS files define the exact same class names. Swapping the stylesheet is the entire implementation of "switching theme"; no component needs to know which theme is active.
-
----
-
-## Persistence
-
-`PersistenceUtil` serialises the root `TreeNode` to `~/tree_data.ser` using `ObjectOutputStream`. `TreeNode implements Serializable` with `serialVersionUID = 1L`.
-
-- `save()` returns `boolean` so the controller can surface a UI error if the write fails.
-- `load()` falls back to `createDefaultTree()` if the file doesn't exist or can't be deserialised.
-
-> **Note:** `tree_data.ser` is not human-readable. Deleting it resets the app to the built-in default tree (Acme Tech Ltd). This is a documented limitation — a future version could switch to JSON persistence using the project's own `JsonFormatter` / `JsonParser` pair.
+Both CSS files — `dark-theme.css` and `light-theme.css` — define exactly the same set of class names. Every colour in the app is referenced through those class names. Switching theme is literally one operation: clear the current stylesheet from the `Scene` and add the new one. JavaFX applies it on the next render pulse with no restart and no flicker. The SVG icon fills change colour automatically because they read their colour from the CSS class, not from hard-coded values in Java.
 
 ---
 
-## JSON Formatter
+## Auto-Save and Persistence
 
-`JsonFormatter.format(TreeNode)` produces pretty-printed JSON via recursive `StringBuilder` construction. Indentation is two spaces per level. The `escape()` helper handles all six JSON string escape sequences plus `\r`, `\b`, `\f`, `\t`. No external library is used.
+**What it does for you**
+Every change — adding a node, renaming it, reordering, editing a property — is saved to disk immediately. When you close and reopen Grove, everything is exactly where you left it. There is no Save button and no risk of losing work.
+
+**How it works technically**
+`PersistenceUtil` serialises the entire `TreeNode` tree to a file called `tree_data.ser` in your home directory using Java's `ObjectOutputStream`. `TreeNode` implements `Serializable` with a fixed `serialVersionUID = 1L`.
+
+`save()` is called after every mutation and returns a boolean — so if the write fails, the status bar can show an error. `load()` reads the file on startup and falls back to a built-in default tree (the Acme Tech Ltd sample) if the file does not exist or cannot be read.
+
+> The `.ser` file is not human-readable. If `TreeNode`'s fields change between versions, the old file may not load correctly. Deleting `~/tree_data.ser` resets the app to the sample tree. A future version could switch to JSON persistence — the parser and formatter are already there.
 
 ---
 
-## JSON Parser
+## Startup Splash Screen
 
-`JsonParser.parse(String)` is a zero-dependency recursive descent parser with a single mutable cursor (`int[] pos`) passed by reference. It handles the full JSON value grammar: objects, arrays, strings (including all Unicode `\uXXXX` escapes), booleans, `null`, integers, and floats.
+**What it does for you**
+When you launch Grove, a brief splash screen appears before the main window. It shows the app name, course and team information, a small tree diagram, and a progress bar. After about three seconds it fades out and the main editor appears.
 
-After parsing into a `Map<String, Object>` / `List<Object>` structure, `mapToTreeNode()` converts it to a `TreeNode` tree. It recognises the app's own exported format (keys: `id`, `name`, `isFolder`, `properties`, `children`) and handles **generic JSON** as a fallback: object values become child folders, array values become list-folder nodes, and primitives become properties of the parent.
+**How it works technically**
+`SplashScreen` creates a separate, decoration-free `Stage` using `StageStyle.TRANSPARENT` with a `DropShadow` effect to give it a floating card look. The entry animation combines a `FadeTransition` (opacity 0 → 1) and a `ScaleTransition` (scale 0.92 → 1.0) running simultaneously in a `ParallelTransition`. The progress bar fills using a `Timeline` with `KeyValue` and `EASE_BOTH` interpolation — so it accelerates in the middle and decelerates at both ends. The loading text cycles through four messages using a second `Timeline` with timed `KeyFrame`s. The exit is a `FadeTransition` in reverse, and `onComplete` fires after it finishes, showing the main window.
+
+The tree diagram inside the splash is drawn using JavaFX `Rectangle` and `Line` nodes — the same geometric primitives covered in Sessions 1–3 of the course.
 
 ---
 
