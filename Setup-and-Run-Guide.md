@@ -4,68 +4,73 @@
 
 ---
 
-## Prerequisites
+## Before You Start
+
+You need two things installed on your machine:
 
 | Tool | Minimum version | How to check |
 |:-----|:----------------|:-------------|
-| JDK | 17 | `java -version` |
-| Apache Maven | 3.6 | `mvn -version` |
+| JDK (Java Development Kit) | 17 | Open a terminal and run `java -version` |
+| Apache Maven | 3.6 | Open a terminal and run `mvn -version` |
 
-An internet connection is needed on the first build — Maven downloads the JavaFX runtime from Maven Central (~25 MB). Subsequent builds are fully offline.
+You also need an internet connection the first time you run the project — Maven downloads the JavaFX runtime (~25 MB) from the internet automatically. After that, it works offline.
 
 ---
 
-## Clone and Run
+## Run Grove
 
 ```bash
-# 1. Clone the repository
+# 1. Get the code
 git clone https://github.com/YugBangoriya/CSC360-Group7.git
 
-# 2. Enter the project directory
+# 2. Go into the project folder
 cd CSC360-Group7
 
-# 3. Compile and launch
+# 3. Build and run
 mvn clean javafx:run
 ```
 
-The first run takes about a minute while JavaFX is downloaded. After that, subsequent `mvn javafx:run` calls (without `clean`) are much faster.
+That is all. The first run takes about a minute. After that, `mvn javafx:run` (without `clean`) starts much faster.
 
 ---
 
-## Why `mvn javafx:run` and Not `java -jar`
+## Why the Maven Command, Not the Run Button?
 
-JavaFX 11+ ships as a separate module, not bundled with the JDK. Running a fat JAR directly fails with:
+JavaFX is not bundled with the JDK anymore (since Java 11). It lives as a separate module that Maven downloads for you. When you run the app through Maven, the plugin automatically adds the required `--module-path` and `--add-modules` flags to the JVM. If you try to run it directly — by clicking the green Run button in VS Code or IntelliJ — Java starts without those flags and you get:
 
 ```
 Error: JavaFX runtime components are missing, and are required to run this application
 ```
 
-The `javafx-maven-plugin` adds the required `--module-path` and `--add-modules` JVM flags automatically when you use `mvn javafx:run`. If you want to run via plain `java`, you'd need to add those flags yourself — the Maven plugin is simpler.
+The Maven command always works. Stick to it.
+
+This came up during Session 6, when the professor walked through what Maven does during a build — it is not just a download tool, it configures the full launch environment.
 
 ---
 
-## Using VS Code
+## VS Code
 
-1. Install the **Extension Pack for Java**.
-2. Open the `CSC360-Group7` folder; wait for the Java Language Server to finish indexing.
-3. Open the integrated terminal (`` Ctrl+` ``) and run:
+1. Install the **Extension Pack for Java** from the VS Code marketplace.
+2. Open the `CSC360-Group7` folder in VS Code.
+3. Wait for the Java Language Server to finish indexing (bottom-right spinner).
+4. Open the integrated terminal with `` Ctrl+` `` and run:
 
 ```bash
 mvn clean javafx:run
 ```
 
-> **Do not** use the green Run button on `Main.java`. It bypasses the Maven plugin and hits the module-path error above.
+Do **not** use the green Run button on `Main.java`. It bypasses Maven and hits the module-path error.
 
 ---
 
-## Using IntelliJ IDEA
+## IntelliJ IDEA
 
-1. Open as a Maven project (File → Open → select the folder).
-2. Let IDEA import the `pom.xml`.
-3. Open the Maven tool window (View → Tool Windows → Maven).
-4. Run: `Plugins → javafx → javafx:run`
+1. Open the project with **File → Open** and select the folder (not a specific file).
+2. IDEA will detect the `pom.xml` and import the Maven project automatically.
+3. Open the Maven tool window (**View → Tool Windows → Maven**).
+4. Under **Plugins → javafx**, double-click `javafx:run`.
 
-Or in the terminal inside IDEA:
+Or just use the terminal inside IDEA:
 
 ```bash
 mvn clean javafx:run
@@ -73,68 +78,39 @@ mvn clean javafx:run
 
 ---
 
-## Resetting the Data File
+## Resetting Your Data
 
-The tree is saved at `~/tree_data.ser` (your home directory). To go back to the default Acme Tech Ltd tree:
+Grove saves your tree to `~/tree_data.ser` in your home directory. To go back to the built-in sample tree:
 
 ```bash
-# macOS / Linux
+# macOS or Linux
 rm ~/tree_data.ser
 
-# Windows PowerShell
+# Windows (PowerShell)
 Remove-Item "$env:USERPROFILE\tree_data.ser"
 
-# Windows Command Prompt
+# Windows (Command Prompt)
 del "%USERPROFILE%\tree_data.ser"
 ```
 
-Relaunch the app — the default tree regenerates automatically.
+Relaunch Grove — the default Acme Tech Ltd tree reappears automatically.
 
 ---
 
 ## Testing the Import Feature
 
-The `docs/sample-data/acme-tech.json` file is an exported copy of the default tree. You can use it to test the import flow without touching any source file:
+The file `docs/sample-data/acme-tech.json` is an exported copy of the built-in default tree. It is there so you can test import without changing any source files:
 
-1. Launch the app.
-2. In the **JSON Preview** header, click **Import**.
+1. Launch Grove.
+2. In the JSON Preview header, click **Import**.
 3. Select `docs/sample-data/acme-tech.json`.
-4. Choose **Replace Entire Tree** or **Add as Child Node**.
+4. Choose **Replace Entire Tree** or **Add as Child Node** and confirm.
 
 ---
 
-## Dependency Summary (`pom.xml`)
+## The `mvnw.cmd` File
 
-```xml
-<properties>
-    <maven.compiler.source>17</maven.compiler.source>
-    <maven.compiler.target>17</maven.compiler.target>
-    <javafx.version>21</javafx.version>
-</properties>
-
-<dependencies>
-    <dependency>
-        <groupId>org.openjfx</groupId>
-        <artifactId>javafx-controls</artifactId>
-        <version>21</version>
-    </dependency>
-</dependencies>
-
-<build>
-    <plugins>
-        <plugin>
-            <groupId>org.openjfx</groupId>
-            <artifactId>javafx-maven-plugin</artifactId>
-            <version>0.0.8</version>
-            <configuration>
-                <mainClass>com.treeapp.Main</mainClass>
-            </configuration>
-        </plugin>
-    </plugins>
-</build>
-```
-
-Only `javafx-controls` is declared. It transitively pulls `javafx-base` and `javafx-graphics`. No other third-party library is used anywhere in the project.
+You may notice a `mvnw.cmd` file in the repository. This is a Maven wrapper — it is supposed to download Maven automatically if you do not have it installed. However, it only works if the `tools\maven\` folder is also present locally, which is not committed to the repository. On a fresh clone it falls back to your system Maven anyway. Install Maven normally and use `mvn` directly as shown above.
 
 ---
 
