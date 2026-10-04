@@ -4,38 +4,43 @@
 
 ---
 
-## Critical Code Blocks
+## Five Patterns Worth Understanding First
 
-The five most important patterns in the codebase — read these first.
+These five code blocks are the most important patterns in the project. Everything else in the codebase is either a variation of one of these or a straightforward JavaFX component.
 
-### 1. Recursive-Descent JSON Parser — Cursor Pattern
+---
 
-The parser uses a single-element `int[]` as a pass-by-reference cursor. Every parse method advances `pos[0]` as it consumes characters. This avoids a wrapper class while keeping the parser side-effect free from the caller's perspective.
+### 1. Recursive-Descent JSON Parser — The Cursor Pattern
+
+**What it does:** Reads a JSON string character by character and builds a `TreeNode` tree from it. No library used.
+
+**Why it matters:** A recursive descent parser is one of the clearest examples of how recursive algorithm thinking translates into real code. The parser defines one method per grammar rule, and each method can call the others when it encounters a nested structure — objects inside objects, arrays inside objects, and so on. This is the same principle behind every interpreter, compiler, and data-format reader.
+
+The trick is the `int[] pos` cursor — a one-element array passed by reference. Every parse method advances `pos[0]` as it reads characters, so the position carries through the entire call chain without needing a shared mutable field.
 
 ```java
-// JsonParser.java — entry point
+// Entry point — the one method callers use
 public static TreeNode parse(String json) throws IllegalArgumentException {
     String trimmed = json.trim();
     if (!trimmed.startsWith("{"))
-        throw new IllegalArgumentException("JSON must be an object starting with '{'.");
+        throw new IllegalArgumentException("JSON must start with '{'.");
     Map<String, Object> map = parseObject(trimmed, new int[]{0});
     return mapToTreeNode("Root", map);
 }
 
-// String parsing handles all six JSON escape sequences
+// String parsing — handles all escape sequences
 private static String parseString(String s, int[] pos) {
     consume(s, pos, '"');
     StringBuilder sb = new StringBuilder();
     while (pos[0] < s.length()) {
         char c = s.charAt(pos[0]++);
-        if (c == '"') return sb.toString();
+        if (c == '"') return sb.toString();          // end of string
         if (c == '\\' && pos[0] < s.length()) {
             char next = s.charAt(pos[0]++);
             switch (next) {
                 case 'n' -> sb.append('\n');
                 case 't' -> sb.append('\t');
-                case 'u' -> { /* 4-hex Unicode escape logic */ }
-                // ... other sequences
+                case 'u' -> { /* 4-hex Unicode escape */ }
             }
         } else sb.append(c);
     }
@@ -43,32 +48,38 @@ private static String parseString(String s, int[] pos) {
 }
 ```
 
-### 2. Drop Zone from Y Coordinate
+---
 
-The drop position (above / into / below) is determined entirely by where the cursor sits within the target cell's height. Items split 50/50; folders split into three zones.
+### 2. Drop Zone From Y Coordinate
+
+**What it does:** Decides whether a dragged node should land above, inside, or below a target cell — based purely on where the mouse cursor is within that cell's height.
+
+**Why it matters:** This is the entire "intelligence" of the drag-and-drop system. The visual feedback the user sees (the top/middle/bottom highlight) comes directly from this calculation. Items split 50/50; folders split into three zones because you need a way to drop inside a folder without always ending up above or below it.
 
 ```java
-// ExplorerPanel.java
 private DropPosition positionFor(TreeCell<TreeNode> cell, DragEvent event) {
     double h = cell.getHeight();
     double y = event.getY();
     boolean isFolder = cell.getTreeItem().getValue().isFolder();
     boolean isRoot   = cell.getTreeItem().getParent() == null;
 
-    if (isRoot)    return DropPosition.INTO;  // nothing above or below root
-    if (!isFolder) return y < h / 2 ? DropPosition.ABOVE : DropPosition.BELOW;
+    if (isRoot)     return DropPosition.INTO;              // can't go above/below root
+    if (!isFolder)  return y < h / 2 ? DropPosition.ABOVE : DropPosition.BELOW;
     if (y < h * 0.25) return DropPosition.ABOVE;
     if (y > h * 0.75) return DropPosition.BELOW;
-    return DropPosition.INTO;
+    return DropPosition.INTO;                              // middle 50% → drop inside folder
 }
 ```
 
+---
+
 ### 3. Cycle-Safe Drop Validation
 
-Before accepting any drop, `isValidDrop()` prevents three illegal states: moving the root, dropping a node onto itself, and dropping a folder into its own subtree (which would create a cycle).
+**What it does:** Prevents the drop if it would break the tree — specifically if the dragged node is an ancestor of the target (which would create a loop).
+
+**Why it matters:** A tree where node A contains node B contains node A is not a tree anymore — it is a cycle, and it would cause infinite recursion in any code that walks the tree. The validation runs before every drop and rejects the operation silently if it would create that situation.
 
 ```java
-// ExplorerPanel.java
 static boolean isValidDrop(TreeItem<TreeNode> dragged,
                             TreeItem<TreeNode> target,
                             DropPosition pos) {
@@ -78,7 +89,7 @@ static boolean isValidDrop(TreeItem<TreeNode> dragged,
     return true;
 }
 
-// TreeNode.java — recursive subtree membership check
+// In TreeNode.java — recursive membership check
 public boolean containsInSubtree(TreeNode other) {
     if (other == this) return true;
     for (TreeNode child : getChildren())
@@ -87,18 +98,22 @@ public boolean containsInSubtree(TreeNode other) {
 }
 ```
 
-### 4. Fade Animation on Status Label
+---
 
-`FadeTransition` interpolates the label's `opacity` from `1.0` to `0.0`. This is a direct application of the animation and interpolation concepts from Session 2 — at each timeline tick, `opacity = 1.0 - (elapsed / duration)`.
+### 4. Status Label Fade
+
+**What it does:** Shows a green "Saved" or red error message after an action, then smoothly fades it out so it does not clutter the panel permanently.
+
+**Why it matters:** This is one of three places Grove uses animation. It is a direct application of `FadeTransition` — the same class covered during the splash screen and the copy button. Linear interpolation of opacity is one of the simplest animation primitives, but it makes the UI feel more polished than a label that either stays visible or vanishes abruptly.
 
 ```java
-// PropertyEditorPanel.java
 public void setStatus(String message, boolean error) {
     statusLabel.setText(message);
     statusLabel.getStyleClass().removeAll("saved-label", "error-label");
     statusLabel.getStyleClass().add(error ? "error-label" : "saved-label");
     statusLabel.setOpacity(1.0);
 
+    // FadeTransition: opacity 1.0 → 0.0 over 2.5s, after a 0.6s hold
     FadeTransition fade = new FadeTransition(Duration.seconds(2.5), statusLabel);
     fade.setFromValue(1.0);
     fade.setToValue(0.0);
@@ -107,21 +122,28 @@ public void setStatus(String message, boolean error) {
 }
 ```
 
-### 5. SVG Icon Drawing — No Image Files
+---
 
-Folder and file icons are constructed from SVG path data at runtime. The fill colour is not hard-coded — it comes from `.icon-folder { -fx-fill: #D4895C; }` in the active CSS theme, so icons change colour when the user switches themes with no Java-side logic.
+### 5. SVG Icons — No Image Files
+
+**What it does:** Draws the folder and file icons in the tree using vector paths defined in Java code, not imported image files.
+
+**Why it matters:** These icons are `SVGPath` nodes — the same class used in browser SVG rendering. The path data uses standard SVG commands: `M` (move to), `L` (line to), `Q` (quadratic Bézier), and `Z` (close). The fill colour is not in the Java code at all — it reads from `.icon-folder { -fx-fill: ... }` in whichever CSS theme is active. Swapping themes changes the icon colour automatically, with no Java change needed.
 
 ```java
-// ExplorerPanel.java
 private static Node createIcon(boolean folder, boolean open) {
     SVGPath path = new SVGPath();
     if (folder) {
-        // Folder body with a tab; Q = quadratic Bézier for rounded corners
-        path.setContent("M0 2 Q0 0 2 0 L5.5 0 L7 2 L12 2 Q14 2 14 4 L14 10 Q14 12 12 12 L2 12 Q0 12 0 10 Z");
+        // Folder: tab on top-left + rectangular body with rounded corners
+        path.setContent(
+            "M0 2 Q0 0 2 0 L5.5 0 L7 2 L12 2 Q14 2 14 4 L14 10 Q14 12 12 12 L2 12 Q0 12 0 10 Z"
+        );
         path.getStyleClass().add(open ? "icon-folder-open" : "icon-folder");
     } else {
-        // Document page with a folded top-right corner
-        path.setContent("M1 0 L8 0 L12 4 L12 12 Q12 13 11 13 L1 13 Q0 13 0 12 L0 1 Q0 0 1 0 Z");
+        // File: rectangle with folded top-right corner
+        path.setContent(
+            "M1 0 L8 0 L12 4 L12 12 Q12 13 11 13 L1 13 Q0 13 0 12 L0 1 Q0 0 1 0 Z"
+        );
         path.getStyleClass().add("icon-file");
     }
     return path;
@@ -132,7 +154,10 @@ private static Node createIcon(boolean folder, boolean open) {
 
 ## File-by-File Reference
 
-### `Main.java` — Plain Launcher
+<details>
+<summary><strong>Main.java</strong> — The Launcher</summary>
+
+**What it does:** Starts the app. That is all.
 
 ```java
 public class Main {
@@ -142,192 +167,150 @@ public class Main {
 }
 ```
 
-**Why it exists:** When an IDE runs a class directly (not through Maven), it loads it without the JavaFX `--module-path` flags. `App extends Application` — a JavaFX class — which triggers the "JavaFX runtime components are missing" error in that scenario. A plain non-JavaFX `Main` class that delegates to `App.main()` sidesteps this in some IDE configurations. The authoritative run path is always `mvn clean javafx:run`.
+**Why it exists:** When an IDE runs a class directly (without Maven), it skips the `--module-path` and `--add-modules` flags that JavaFX requires. `App` extends `Application` — a JavaFX class — so running it directly throws a "JavaFX runtime components are missing" error in some IDEs. A plain non-JavaFX `Main` that delegates to `App` sidesteps this. Always run via `mvn javafx:run` regardless.
 
----
+</details>
 
-### `App.java` — Window and Theme Bootstrap
+<details>
+<summary><strong>App.java</strong> — Window Setup</summary>
 
-Extends `javafx.application.Application`. `start(Stage)`:
-1. Constructs `MainController` (loads the tree, builds the three panels).
-2. Constructs `ThemeManager` (reads the saved theme preference).
-3. Builds the top bar: app title label + spacer + theme toggle button.
-4. Creates the `Scene` (1180 × 720 px) and calls `ThemeManager.attach(scene)`, which applies the initial stylesheet.
-5. Registers `Ctrl+T` as a scene-level accelerator that fires the theme button.
-6. Sets minimum window size (900 × 520) and shows the stage.
+**What it does:** Creates the main window, adds the top header bar (app title + theme toggle button), wires `Ctrl+T` as a keyboard shortcut, and shows the `Stage`. The splash screen runs first — `start()` now just shows `SplashScreen` and passes a callback that builds the window once the splash finishes.
 
----
+**Key structure:**
+- `start(Stage)` → `new SplashScreen(() -> launchApp(stage)).show()`
+- `launchApp(Stage)` → builds the `BorderPane`, creates `Scene`, applies theme, shows window
 
-### `TreeNode.java` — Data Model
+The only reason `launchApp` is extracted as a separate method is so the splash callback stays a single readable line.
 
-| Field | Type | Purpose |
-|:------|:-----|:--------|
-| `id` | `String` (UUID) | Stable identity across renames; used as the `Dragboard` payload |
-| `name` | `String` | Displayed in the tree and the name field |
-| `isFolder` | `boolean` | Folders accept children; items do not |
-| `children` | `List<TreeNode>` | Insertion-ordered child list |
-| `properties` | `LinkedHashMap<String,String>` | Insertion-ordered key-value pairs |
+</details>
 
-Key methods:
-- `addChild(int index, TreeNode)` — inserts at position, clamped to valid range. Used by drag-and-drop and duplicate.
-- `containsInSubtree(TreeNode)` — recursive pre-order search. Used by drag-and-drop validation.
-- `countNodes()` — recursive count used by the delete confirmation dialog.
+<details>
+<summary><strong>SplashScreen.java</strong> — Startup Animation</summary>
 
-Both `children` and `properties` have null guards in their getters to handle data deserialised from an older version that lacked those fields.
+**What it does:** Shows a 480×300 dark navy floating card with the Grove name, tagline, course attribution, a tree diagram, and a filling progress bar. Fades in on open, fades out when the timer ends, then fires the callback to show the main window.
 
----
+**Animations used:**
+- Entry: `FadeTransition` + `ScaleTransition` (0.92→1.0) in a `ParallelTransition`
+- Progress: `Timeline` with `KeyValue(progressProperty, EASE_BOTH)`
+- Text cycle: second `Timeline` with timed `KeyFrame`s
+- Exit: `FadeTransition` in reverse, `onComplete` fires in `setOnFinished`
 
-### `PropertyEntry.java` — Observable Table Row
+**Tree diagram:** drawn with `Rectangle` and `Line` nodes (geometric primitives from Sessions 1–3), not an image file.
 
-Wraps one key-value pair as JavaFX `StringProperty` fields. `TableView` binds to `keyProperty()` and `valueProperty()` via cell value factories. When the user commits an in-cell edit, the `onEditCommit` handler calls `setKey()` or `setValue()` — no additional `refresh()` call is needed because the `TableView` already observes the properties directly.
+**Why `StageStyle.TRANSPARENT`:** removes the window chrome (title bar, border) so the card's rounded CSS corners and drop shadow show cleanly on any desktop background.
 
----
+</details>
 
-### `ExplorerPanel.java` — Left Panel
+<details>
+<summary><strong>TreeNode.java</strong> — The Data</summary>
 
-A `VBox` containing: title label → search HBox → toolbar HBox → `TreeView<TreeNode>`.
+**What it does:** Holds everything about one node: its unique ID, name, whether it is a folder, its list of children, and its map of properties.
 
-**Cell factory** creates a custom `TreeCell<TreeNode>` that:
-- Renders the node name and an SVG icon (folder open/closed or file page).
-- Manages an expand/collapse listener on the current `TreeItem` to refresh the icon when the arrow is clicked. The listener reference is stored in an array so it can be removed from the old `TreeItem` when the cell is recycled — without this, one orphaned listener accumulates per recycle cycle, leaking both the listener and the cell it closes over.
-- Drives the full drag-and-drop event chain.
+| Field | Type | What it holds |
+|:------|:-----|:--------------|
+| `id` | `String` (UUID) | Unique identity — used as the drag-and-drop payload |
+| `name` | `String` | What the user sees in the tree |
+| `isFolder` | `boolean` | Folders can have children; items cannot |
+| `children` | `List<TreeNode>` | Ordered child list |
+| `properties` | `LinkedHashMap<String,String>` | Key-value pairs, insertion-ordered |
 
-**Callbacks exposed to the controller** (the panel never mutates the model):
-- `setOnAdd(Consumer<Boolean>)` — `true` = folder, `false` = item
+Both `children` and `properties` have null guards in their getters — so if a file was saved with an older version of `TreeNode` that lacked a field, loading it does not throw a `NullPointerException`.
+
+</details>
+
+<details>
+<summary><strong>PropertyEntry.java</strong> — One Table Row</summary>
+
+**What it does:** Wraps one key-value pair as JavaFX `StringProperty` fields. `TableView` binds to `keyProperty()` and `valueProperty()` directly — when the user edits a cell and presses Enter, the `onEditCommit` handler calls `setKey()` or `setValue()`, and the change propagates through the binding automatically.
+
+</details>
+
+<details>
+<summary><strong>ExplorerPanel.java</strong> — Left Panel</summary>
+
+**What it does:** The entire left panel — search bar, toolbar buttons, the `TreeView`, right-click context menu, and drag-and-drop. It never touches the data. Every user action fires a callback that `MainController` handles.
+
+**Callbacks exposed:**
+- `setOnAdd(Consumer<Boolean>)` — true = folder, false = item
 - `setOnRename(Runnable)`
 - `setOnDelete(Runnable)`
 - `setOnDuplicate(Runnable)`
-- `setOnMove(MoveHandler)` — custom functional interface: `void move(TreeNode, TreeNode, DropPosition)`
+- `setOnMove(MoveHandler)` — `void move(TreeNode, TreeNode, DropPosition)`
 
----
+**Cell listener management:** Each `TreeCell` adds an expand/collapse listener to its current `TreeItem` so the icon switches between open-folder and closed-folder SVG. When the cell is recycled for a different row, the listener is removed from the old `TreeItem` before the new one is attached — without this, one orphaned listener accumulates per recycle, leaking memory.
 
-### `PropertyEditorPanel.java` — Centre Panel
+</details>
 
-A `VBox` containing: title → name HBox → hint label (visible only for folders) → `TableView<PropertyEntry>` → add-row HBox → save HBox.
+<details>
+<summary><strong>PropertyEditorPanel.java</strong> — Centre Panel</summary>
 
-The `loading` boolean prevents `fireEdited()` from firing during programmatic population via `show()`. The `TableView` uses `CONSTRAINED_RESIZE_POLICY` so both columns fill available width without a horizontal scrollbar.
+**What it does:** Shows the selected node's name and properties. Both are editable inline. The `loading` boolean prevents edit callbacks from firing while the panel is being programmatically populated. `setStatus()` drives the fade animation for save/error feedback.
 
-`setStatus(message, isError)` applies either `saved-label` (green) or `error-label` (red) CSS class and plays the `FadeTransition` described above.
+</details>
 
----
+<details>
+<summary><strong>JsonPreviewPanel.java</strong> — Right Panel</summary>
 
-### `JsonPreviewPanel.java` — Right Panel
+**What it does:** Displays the selected node's JSON in a monospace text area. Three buttons: Copy (with animated confirmation), Export (FileChooser → file write), Import (FileChooser → parse → choice dialog). `setWrapText(false)` is deliberate — wrapping breaks the visual indentation of the JSON.
 
-A `VBox` containing: header HBox (title + Import / Export / Copy) → read-only `TextArea`.
+</details>
 
-`setWrapText(false)` is intentional — wrapping breaks the visual indentation of the long UUID `"id"` lines.
+<details>
+<summary><strong>MainController.java</strong> — The Brain</summary>
 
-The Copy button uses `PauseTransition` (not a background thread) to restore its label after two seconds. The text area gets the `json-area` CSS class, which renders green monospace text in dark mode.
-
----
-
-### `MainController.java` — Controller
-
-Holds the single `TreeNode rootNode` that is the source of truth. All structural operations happen here.
+**What it does:** The single place where the data changes. Holds the root `TreeNode`. Receives callbacks from all three panels, updates the model, refreshes the views, and calls `autoSave()` after every mutation.
 
 | Method | What it does |
 |:-------|:-------------|
-| `buildUI()` | Creates the `SplitPane`, adds the three panels, sets divider positions (30% / 70%) |
-| `wireEvents()` | Connects selection-change listener and all view callbacks |
-| `showNode(TreeNode)` | Populates editor and preview for the given node |
-| `applyEditsToNode()` | Reads editor state → writes to `current` → refreshes tree label → refreshes preview → autoSave |
-| `addNode(boolean)` | Shows `TextInputDialog`, creates `TreeNode`, updates both data and `TreeItem` list |
-| `renameNode()` | Shows `TextInputDialog`, updates name, refreshes `TreeView` |
-| `deleteNode()` | Shows `Alert.CONFIRMATION` with child count, removes from parent model and `TreeItem` list |
-| `duplicateNode()` | Deep-copies with `deepCopy()`, inserts after source, updates `TreeItem` list |
-| `moveNode(...)` | Removes dragged from old parent (data + items), inserts at new position |
-| `exportJson()` | Opens `FileChooser`, writes `JsonFormatter.format(current)` to file |
-| `importJson()` | Opens `FileChooser`, reads file, parses with `JsonParser`, shows choice dialog, applies |
-| `autoSave()` | Calls `PersistenceUtil.save(rootNode)`; shows error status if it returns `false` |
-| `deepCopy(TreeNode)` | Recursively copies a subtree; each copy gets a new UUID |
+| `addNode(boolean)` | Dialog → creates node → updates data + TreeItem list |
+| `renameNode()` | Dialog → updates name → refreshes tree row |
+| `deleteNode()` | Confirmation dialog with child count → removes from data + items |
+| `duplicateNode()` | Deep copies subtree with new UUIDs → inserts after source |
+| `moveNode(...)` | Removes from old parent, inserts at new position (data + items) |
+| `exportJson()` | FileChooser → writes `JsonFormatter.format(current)` |
+| `importJson()` | FileChooser → reads file → parses → choice dialog → applies |
+| `deepCopy(TreeNode)` | Pre-order recursive copy; each node gets a fresh UUID |
 
----
+</details>
 
-### `JsonFormatter.java` — Tree → JSON
+<details>
+<summary><strong>JsonFormatter.java</strong> — Tree to Text</summary>
 
-A `final` utility class (no instances). `format(TreeNode, int level)` builds indented JSON via `StringBuilder`:
+**What it does:** Converts any `TreeNode` (and its entire subtree) into a pretty-printed JSON string. Indentation is two spaces per level. `escape()` handles all six standard JSON escape sequences. Fully recursive — calls itself for each child node.
 
-```
-{
-  "id": "...",
-  "name": "...",
-  "isFolder": true,
-  "properties": {
-    "key": "value"
-  },
-  "children": [
-    { ... }
-  ]
-}
-```
+</details>
 
-Indentation: `"  ".repeat(level)` for object braces, `level + 1` for fields, `level + 2` for child objects. The `escape()` method handles `\`, `"`, `\b`, `\f`, `\n`, `\r`, `\t`.
+<details>
+<summary><strong>JsonParser.java</strong> — Text to Tree</summary>
 
----
+**What it does:** Reads a JSON string and builds a `TreeNode` tree from it. Handles Grove's own export format and arbitrary JSON (mapping object keys to child folders, primitive values to properties). See the cursor-pattern code block at the top of this page for the core implementation.
 
-### `JsonParser.java` — JSON → Tree
+</details>
 
-Grammar handled:
-```
-value   → object | array | string | 'true' | 'false' | 'null' | number
-object  → '{' (string ':' value (',' string ':' value)*)? '}'
-array   → '[' (value (',' value)*)? ']'
-```
+<details>
+<summary><strong>PersistenceUtil.java</strong> — Save and Load</summary>
 
-`pos[0]` advances through every `consume`, `skipWhitespace`, and character-read call. Error handling is permissive: invalid hex in `\uXXXX` falls through to a literal; tokens that can't be parsed as `Long` or `Double` are returned as raw strings.
+**What it does:** Writes the root `TreeNode` to `~/tree_data.ser` after every change and reads it back on startup. Falls back to `createDefaultTree()` if the file does not exist or cannot be read.
 
-`mapToTreeNode()` handles two formats:
-1. **TreeApp format** — presence of `"children"` key → recurse into child maps with full fidelity.
-2. **Generic JSON** — no `"children"` key → object values become child folders, arrays become list-folder nodes, primitives become properties of the parent.
+`createDefaultTree()` builds the Acme Tech Ltd sample tree: five levels, nodes with the same name (search testing), values with special characters (JSON escape testing), and an empty folder (drag-and-drop practice).
 
----
+</details>
 
-### `PersistenceUtil.java` — Save / Load
+<details>
+<summary><strong>ThemeManager.java</strong> — Theme Switching</summary>
 
-File path: `System.getProperty("user.home") + File.separator + "tree_data.ser"`.
+**What it does:** Reads the saved theme from `java.util.prefs.Preferences` on startup, applies the matching CSS file to the Scene, and swaps it when `toggle()` is called. Both CSS files use the same class names — switching is one `scene.getStylesheets()` operation, no restart needed.
 
-`save()` wraps `ObjectOutputStream` in a try-with-resources and returns `true`/`false`. `load()` checks file existence, attempts `readObject()`, and falls back to `createDefaultTree()` on any exception.
+</details>
 
-`createDefaultTree()` builds a five-level Acme Tech Ltd tree using private helpers (`folder()`, `item()`, `node()`, `add()`). It was designed to exercise every feature: empty folders (drag-and-drop practice), two nodes with the same name (search testing), values with backslashes and quotes (JSON escape testing), and four levels of nesting.
+<details>
+<summary><strong>dark-theme.css / light-theme.css</strong> — Visual Design</summary>
 
----
+**What they do:** Define every colour in the app using named CSS variables. The dark theme uses a Navy Terracotta palette; the light theme uses a Warm Sand palette. Drop-indicator classes (`drop-into`, `drop-above`, `drop-below`) are applied and removed by the drag-and-drop code to show the landing zone visually.
 
-### `ThemeManager.java` — CSS Switcher
+The JSON preview monospace green text, icon fill colours, and button hover states all come from these files. No colour is hard-coded in Java.
 
-The `Theme` enum (`DARK`, `LIGHT`) holds the classpath resource path of its stylesheet. `url()` resolves via `Class.getResource()` and returns an external-form URL that `scene.getStylesheets()` accepts.
-
-`Preferences.userNodeForPackage(ThemeManager.class)` maps to a unique OS-level preference node. `toggle()` flips the enum, writes the new value, and calls `apply()` — which clears the stylesheet list and adds the new URL. JavaFX applies the change on the next scene pulse.
-
----
-
-### `dark-theme.css` / `light-theme.css` — Visual Design
-
-Both files define identical class names. Only the colour values differ.
-
-Dark theme — Navy Terracotta:
-```css
--app-panel:   #1E2840;
--app-accent:  #B8734F;   /* terracotta */
--app-text:    #FAF7F2;
--app-green:   #6BAF92;
--app-red:     #C0504A;
-```
-
-Drop-indicator classes (applied by drag-and-drop logic, removed on drag end):
-```css
-.tree-cell.drop-into  { -fx-border-color: -app-drop; -fx-border-width: 1; }
-.tree-cell.drop-above { -fx-border-color: -app-drop transparent transparent transparent; -fx-border-width: 2 0 0 0; }
-.tree-cell.drop-below { -fx-border-color: transparent transparent -app-drop transparent; -fx-border-width: 0 0 2 0; }
-```
-
-JSON preview monospace green text:
-```css
-.json-area {
-    -fx-text-fill: -app-green;
-    -fx-font-family: "Consolas", "Monospaced", monospace;
-    -fx-font-size: 12px;
-}
-```
+</details>
 
 ---
 
