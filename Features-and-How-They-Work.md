@@ -109,6 +109,32 @@ Every change — adding a node, renaming it, reordering, editing a property — 
 
 ---
 
+## Status Bar
+
+**What it does for you**
+The thin bar at the very bottom of the Grove window updates itself after every change. On the left it shows a live count of every node in the tree broken down by type. On the right it confirms the last save with a timestamp, so you always know your data is safe without having to do anything.
+
+A typical status bar reads:
+```
+Total Nodes: 29  |  Folders: 12  |  Items: 17          Auto-saved ✓  09:42:31
+```
+
+**How it works technically**
+`MainController` builds the status bar as an `HBox` with two labels: `statsLabel` on the left and `saveStatusLabel` on the right, separated by a spacer set to `Priority.ALWAYS` so they sit at opposite ends. The bar sits in `mainContainer.setBottom()`, below the `SplitPane` that holds the three panels.
+
+`updateStats()` is called after every mutation. It counts the tree recursively using `countNodes()` and `countFolders()`, then formats the result into `statsLabel`:
+
+```java
+statsLabel.setText(String.format(
+    "Total Nodes: %d  |  Folders: %d  |  Items: %d",
+    totalNodes, totalFolders, totalItems
+));
+```
+
+`updateSaveStatus()` is called by `autoSave()` and `saveToDisk()` after a successful write. It prepends a timestamp using `DateTimeFormatter` and sets `saveStatusLabel` to `"Auto-saved ✓  HH:mm:ss"`. If the save fails, `saveStatusLabel` shows `"Save failed!"` in red instead.
+
+---
+
 ## Startup Splash Screen
 
 **What it does for you**
