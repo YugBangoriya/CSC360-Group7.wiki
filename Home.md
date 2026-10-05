@@ -31,4 +31,4 @@ That reframe was the moment it clicked. Everyone in the group used a file explor
 | [Technical Architecture](Technical-Architecture) | How the code is structured, with diagrams |
 | [Setup and Run Guide](Setup-and-Run-Guide) | Step-by-step: clone, install, run |
 | [Code Walkthrough](Code-Walkthrough) | Key code blocks explained, then every file |
-| [Concepts from Class](Concepts-from-Class) | How Grove maps to actual session content and reflection journals |
+| [Concepts from Class](Concepts-from-Class) | How Grove maps to CSC360 session topics and course material |
