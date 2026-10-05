@@ -244,7 +244,7 @@ Both `children` and `properties` have null guards in their getters — so if a f
 <details>
 <summary><strong>PropertyEditorPanel.java</strong> — Centre Panel</summary>
 
-**What it does:** Shows the selected node's name and properties. Both are editable inline. The `loading` boolean prevents edit callbacks from firing while the panel is being programmatically populated. `setStatus()` drives the fade animation for save/error feedback.
+**What it does:** Shows the selected node's name and properties. Both are editable inline. The `loading` boolean prevents edit callbacks from firing while the panel is programmatically populated. The green **Save to Disk** button triggers an explicit write via `MainController.saveToDisk()` — separate from the auto-save that fires after every mutation. `setStatus()` drives a `FadeTransition` on the status label for save/error feedback. `setEnabled()` disables the entire panel when no node is selected, and a hint label guides the user when a folder node is selected.
 
 </details>
 

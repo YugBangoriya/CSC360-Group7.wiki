@@ -98,7 +98,7 @@ Both CSS files — `dark-theme.css` and `light-theme.css` — define exactly the
 ## Auto-Save and Persistence
 
 **What it does for you**
-Every change — adding a node, renaming it, reordering, editing a property — is saved to disk immediately. When you close and reopen Grove, everything is exactly where you left it. There is no Save button and no risk of losing work.
+Every change — adding a node, renaming it, reordering, editing a property — is saved to disk automatically. A manual **Save to Disk** button is also available in the Property Editor for an explicit write. When you close and reopen Grove, everything is exactly where you left it, with zero risk of losing work.
 
 **How it works technically**
 `PersistenceUtil` serialises the entire `TreeNode` tree to a file called `tree_data.ser` in your home directory using Java's `ObjectOutputStream`. `TreeNode` implements `Serializable` with a fixed `serialVersionUID = 1L`.
